@@ -2,101 +2,77 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simple CV to DOCX Converter</title>
+    <title>CV to DOCX Converter</title>
     <script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
     <style>
-        body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; color: #333; }
-        .container { max-width: 800px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
-        h2 { margin-top: 0; color: #1F4E8C; }
-        p { color: #555; }
-        textarea { width: 100%; height: 400px; padding: 12px; font-family: monospace; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; resize: vertical; background-color: #fafafa; }
-        button { width: 100%; padding: 15px; margin-top: 15px; background-color: #1F4E8C; color: white; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; font-weight: bold; }
-        button:hover { background-color: #153866; }
-        #status { margin-top: 15px; font-weight: bold; text-align: center; }
+        body { font-family: sans-serif; padding: 20px; background: #f0f2f5; }
+        .box { max-width: 800px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        textarea { width: 100%; height: 300px; margin-top: 10px; font-family: monospace; }
+        button { width: 100%; padding: 15px; background: #004B80; color: white; border: none; cursor: pointer; margin-top: 10px; font-weight: bold; }
+        #status { margin-top: 10px; padding: 10px; border-radius: 4px; display: none; }
     </style>
 </head>
 <body>
+    <div class="box">
+        <h2>Resume Builder</h2>
+        <p>1. Upload your <b>Picture.png</b>:</p>
+        <input type="file" id="imageInput" accept="image/png">
+        <p>2. Paste your <b>JS Code</b> below:</p>
+        <textarea id="codeInput"></textarea>
+        <button onclick="run()">Generate DOCX</button>
+        <div id="status"></div>
+    </div>
 
-<div class="container">
-    <h2>Resume Code to DOCX Converter</h2>
-    <p>Paste the contents of your <strong>resume_builder.js</strong> file below.</p>
-    
-    <textarea id="codeInput" placeholder="// Paste your Node.js code here..."></textarea>
-    
-    <button onclick="generateDOCX()">Run Code & Download DOCX</button>
-    <div id="status"></div>
-</div>
+    <script>
+        let base64Image = "";
 
-<script>
-    function generateDOCX() {
-        const code = document.getElementById('codeInput').value;
-        const status = document.getElementById('status');
-        
-        if (!code.trim()) {
-            status.textContent = "Please paste some code first.";
-            status.style.color = "red";
-            return;
-        }
+        // Convert the uploaded image to Base64 automatically
+        document.getElementById('imageInput').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onloadend = () => { base64Image = reader.result.split(',')[1]; };
+            reader.readAsDataURL(file);
+        });
 
-        status.textContent = "Processing and generating document...";
-        status.style.color = "#1F4E8C";
+        function run() {
+            const code = document.getElementById('codeInput').value;
+            const status = document.getElementById('status');
+            status.style.display = "block";
+            status.textContent = "Processing...";
 
-        // FIX 1: Catch hidden asynchronous errors so the UI doesn't get permanently stuck
-        window.onunhandledrejection = function(event) {
-            console.error("Async Error:", event.reason);
-            status.textContent = "Error during generation: " + (event.reason.message || event.reason);
-            status.style.color = "red";
-        };
-
-        try {
-            const mockRequire = function(moduleName) {
-                if (moduleName === 'docx') {
-                    const docxLib = window.docx;
-                    
-                    // FIX 2: Intercept the Node-specific 'toBuffer' command and route it to the browser's 'toBlob'
-                    // This allows your exact Node.js script to run in the browser without you needing to edit it.
-                    if (docxLib && docxLib.Packer) {
-                        docxLib.Packer.toBuffer = function(doc) {
-                            return docxLib.Packer.toBlob(doc).then(blob => blob.arrayBuffer());
-                        };
-                    }
-                    return docxLib; 
+            const mockRequire = (name) => {
+                if (name === 'docx') {
+                    const lib = window.docx;
+                    lib.Packer.toBuffer = (doc) => lib.Packer.toBlob(doc).then(b => b.arrayBuffer());
+                    return lib;
                 }
-                
-                if (moduleName === 'fs') {
+                if (name === 'fs') {
                     return {
-                        writeFileSync: function(filename, buffer) {
-                            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+                        readFileSync: () => {
+                            if (!base64Image) throw new Error("Please upload Picture.png first!");
+                            const bin = atob(base64Image);
+                            const buf = new Uint8Array(bin.length);
+                            for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+                            return buf;
+                        },
+                        writeFileSync: (name, buf) => {
+                            const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
                             const url = URL.createObjectURL(blob);
-                            
-                            const link = document.createElement('a');
-                            link.href = url;
-                            link.download = filename;
-                            document.body.appendChild(link);
-                            link.click();
-                            
-                            document.body.removeChild(link);
-                            URL.revokeObjectURL(url);
-                            
-                            status.textContent = `Success! Downloaded as: ${filename}`;
-                            status.style.color = "green";
+                            const a = document.createElement('a');
+                            a.href = url; a.download = name; a.click();
+                            status.textContent = "Success!";
                         }
                     };
                 }
-                throw new Error(`Module '${moduleName}' is not supported in this browser environment.`);
             };
 
-            const executeCode = new Function('require', code);
-            executeCode(mockRequire);
-
-        } catch (error) {
-            console.error("Sync Error:", error);
-            status.textContent = "Error: " + error.message;
-            status.style.color = "red";
+            try {
+                new Function('require', code)(mockRequire);
+            } catch (e) {
+                status.textContent = "Error: " + e.message;
+                status.style.color = "red";
+            }
         }
-    }
-</script>
-
+    </script>
 </body>
 </html>
